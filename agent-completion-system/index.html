@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent Completion System</title>
+<meta name="description" content="How I built a system that stops AI agents from saying a task is done until they prove it, and what went wrong with the first version.">
+<meta name="author" content="Drew Dawson">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Agent Completion System">
+<meta property="og:description" content="Stops AI agents from saying a task is done until they prove it.">
+<meta property="og:url" content="https://drewdawson2027.github.io/agent-completion-system/">
+<meta property="og:image" content="https://drewdawson2027.github.io/agent-completion-system/preview.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://drewdawson2027.github.io/agent-completion-system/preview.png">
+<style>
+:root { --ink: #000000; --muted: #4a4a4a; --rule: #111111; --hair: #b8b8b8; }
+html, body { background: #ffffff; color: var(--ink); }
+body { font-family: Charter, "Iowan Old Style", Georgia, serif; font-size: 19px; line-height: 1.5; margin: 0;
+       font-variant-numeric: lining-nums; hyphenate-character: "-"; }
+main { max-width: 680px; margin: 0 auto; padding: 40px 16px 64px; }
+.site { font-size: 16px; margin: 0 0 36px 0; }
+.site a { color: var(--ink); text-decoration: none; }
+h1 { font-size: 32px; line-height: 1.2; font-weight: 700; margin: 0 0 18px 0; padding-bottom: 10px; border-bottom: 1.2px solid var(--rule); }
+h2 { font-size: 21px; font-weight: 700; margin: 34px 0 8px 0; }
+p { margin: 0 0 16px 0; text-align: left; hyphens: manual; }
+a { color: var(--ink); text-underline-offset: 2px; }
+table { width: 100%; border-collapse: collapse; font-size: 16px; line-height: 1.4; margin: 6px 0 20px 0;
+        border-top: 1.2px solid var(--rule); border-bottom: 1.2px solid var(--rule); }
+th { text-align: left; font-weight: 700; padding: 8px 12px 6px 0; border-bottom: 0.7px solid var(--rule); vertical-align: bottom; }
+td { padding: 7px 12px 7px 0; vertical-align: top; border-bottom: 0.5px solid var(--hair); }
+tr:last-child td { border-bottom: none; }
+.src { font-size: 14px; line-height: 1.45; color: var(--muted); margin-top: 40px; border-top: 0.6px solid var(--hair); padding-top: 10px; }
+.src a { color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+<p class="site"><a href="https://www.linkedin.com/in/drew-dawson-usc/">Drew Dawson</a></p>
+<h1>Agent Completion System</h1>
+
+<p>AI coding agents are good at doing work and much less good at knowing when it is finished. They often call a task done while a requirement is missing or a test never ran, so I built the Agent Completion System to close that gap. It turns every real request into a list of requirements, and the agent can only report success once each requirement has evidence attached to it. I started it in July 2026 and directed the build with Codex and Claude Code. The code is private for now, so this page covers what it does and what I learned from running it on my own work.</p>
+
+<h2>The problem</h2>
+<p>The closest comparison is a contractor who tells you the kitchen is finished before the inspector has signed off. Most of the work is usually done and nobody is lying on purpose, but you only find the missing outlet after you move in. Agents behave the same way, as a confident final message reads like proof even when nothing checked it.</p>
+<p>To size the problem, I went through the local logs of the four agent tools I use. That covered 1,411 Codex runs, 118 Claude Code sessions and 514 sessions in two other agent tools, Hermes and Aside. The clearest signal came from Codex. In 969 cases an agent was required to write a short routing note before finishing, and it skipped that note 778 times, which is a miss rate of 80 percent. A clearly written rule was not enough on its own, because nothing stopped the agent from finishing without following it.</p>
+
+<h2>How it works</h2>
+<p>The system sits between the agent and its final answer. Each request is sorted first, so a quick question takes a light path and real work gets a contract. The contract lists the requirements, the check each one needs and the ways the task is allowed to end, which are success, blocked or failed. A ledger that can only be added to records the evidence as the agent works. When the agent tries to finish, a hook compares its final message with that ledger and sends it back if any required item is still unproven.</p>
+<table>
+<thead><tr><th>Failure</th><th>What the system does</th></tr></thead>
+<tbody>
+<tr><td>A requirement gets dropped</td><td>Any open required item blocks the final answer</td></tr>
+<tr><td>The agent claims success without proof</td><td>The check stays unproven until evidence is attached</td></tr>
+<tr><td>The agent grades its own work</td><td>A reviewer with the same identity as the builder is rejected</td></tr>
+<tr><td>The session runs out of memory midway</td><td>Open items carry forward into the next session</td></tr>
+<tr><td>One strong score hides a failed check</td><td>Correctness is scored on its own and can't be averaged away</td></tr>
+</tbody>
+</table>
+<p>Anything that reaches outside the computer, like sending an email or submitting a form, follows a stricter sequence. The system previews the exact content, confirms which account is signed in and waits for approval. It then reads the result back from the live service, since a tool can report success on an email that never arrived.</p>
+
+<h2>What went wrong first</h2>
+<p>The first version blocked far too much. On one day in July, 880 of 924 attempts to finish in Codex were rejected. A single internal memory job caused 710 of them, as it kept retrying the same work and kept getting sent back. My first repair missed a loop, so later on two tasks piled up 1,065 and 2,154 rejections over about seven hours, as each rejection set off another attempt to finish.</p>
+<p>The fix came from looking at who the gate was actually stopping. Internal maintenance jobs now stay out of the user's ledger, and plain questions no longer get the checks meant for real work. A rejection can ask for one correction but can never start another loop. The project now has 490 automated tests, including cases for missed requirements, false claims of success and gamed scores.</p>
+
+<h2>What I would measure next</h2>
+<p>The log review only gives a lower bound, since searching for phrases misses the times someone noticed a gap and moved on. The next step is a clean baseline from the ledger itself. It would track how often a reported success later turns out wrong, how often a requirement is missed and how often I still have to ask whether everything was covered.</p>
+
+<p class="src">Figures come from the project's own log review and its July 12, 2026 postmortem. The design draws on Anthropic's post <a href="https://www.anthropic.com/engineering/effective-harnesses-for-long-running-agents">Effective harnesses for long-running agents</a> and Simon Willison's guide to <a href="https://simonwillison.net/guides/agentic-engineering-patterns/agentic-manual-testing/">agentic manual testing</a>.</p>
+</main>
+</body>
+</html>
